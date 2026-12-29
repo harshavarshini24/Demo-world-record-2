@@ -69,10 +69,54 @@
   ];
 
   const EMITTERS = [
-    { id: "laser-entry", x1: 272, y1: 248, x2: 272, y2: 472, color: "magenta", phase: 0.0, active: true },
-    { id: "laser-mid-top", x1: 576, y1: 36, x2: 576, y2: 216, color: "cyan", phase: 1.2, active: true },
-    { id: "laser-mid-bot", x1: 576, y1: 504, x2: 576, y2: 684, color: "magenta", phase: 2.1, active: true },
-    { id: "laser-exit", x1: 880, y1: 280, x2: 880, y2: 440, color: "magenta", phase: 0.7, active: true },
+    {
+      id: "laser-entry",
+      x1: 272, y1: 248, x2: 272, y2: 472,
+      color: "magenta",
+      onDuration: 2.8,
+      offDuration: 1.8,
+      warningDuration: 0.9,
+      cycleOffset: 0.0,
+      disabled: false,
+      state: "active",
+      warningProgress: 0,
+    },
+    {
+      id: "laser-mid-top",
+      x1: 576, y1: 36, x2: 576, y2: 216,
+      color: "cyan",
+      onDuration: 2.6,
+      offDuration: 2.0,
+      warningDuration: 0.85,
+      cycleOffset: 1.4,
+      disabled: false,
+      state: "active",
+      warningProgress: 0,
+    },
+    {
+      id: "laser-mid-bot",
+      x1: 576, y1: 504, x2: 576, y2: 684,
+      color: "magenta",
+      onDuration: 2.5,
+      offDuration: 2.2,
+      warningDuration: 0.85,
+      cycleOffset: 2.8,
+      disabled: false,
+      state: "active",
+      warningProgress: 0,
+    },
+    {
+      id: "laser-exit",
+      x1: 880, y1: 280, x2: 880, y2: 440,
+      color: "magenta",
+      onDuration: 3.0,
+      offDuration: 1.6,
+      warningDuration: 0.9,
+      cycleOffset: 0.6,
+      disabled: false,
+      state: "active",
+      warningProgress: 0,
+    },
   ];
 
   const SWITCHES = [
@@ -217,10 +261,34 @@
     return null;
   }
 
+  function updateLasers(timeSec) {
+    for (const beam of EMITTERS) {
+      if (beam.disabled) {
+        beam.state = "disabled";
+        beam.warningProgress = 0;
+        continue;
+      }
+
+      const cycleLen = beam.onDuration + beam.offDuration + beam.warningDuration;
+      const t = (timeSec + beam.cycleOffset) % cycleLen;
+
+      if (t < beam.onDuration) {
+        beam.state = "active";
+        beam.warningProgress = 0;
+      } else if (t < beam.onDuration + beam.offDuration) {
+        beam.state = "off";
+        beam.warningProgress = 0;
+      } else {
+        beam.state = "warning";
+        beam.warningProgress = (t - beam.onDuration - beam.offDuration) / beam.warningDuration;
+      }
+    }
+  }
+
   function checkLaserCollision(cx, cy, r, lasers) {
-    const hitRadius = r * 0.85;
+    // Only active beams trigger the fail state; off/warning/disabled beams are safe.
     for (const beam of lasers) {
-      if (beam.active && circleIntersectsSegment(cx, cy, hitRadius, beam.x1, beam.y1, beam.x2, beam.y2)) {
+      if (beam.state === "active" && circleIntersectsSegment(cx, cy, r, beam.x1, beam.y1, beam.x2, beam.y2)) {
         return beam;
       }
     }
@@ -298,7 +366,9 @@
 
   function resetLevelObjects() {
     for (const beam of EMITTERS) {
-      beam.active = true;
+      beam.disabled = false;
+      beam.state = "active";
+      beam.warningProgress = 0;
     }
     for (const sw of SWITCHES) {
       sw.activated = false;
@@ -379,7 +449,8 @@
       hitSwitch.activated = true;
       const target = EMITTERS.find((b) => b.id === hitSwitch.targetLaserId);
       if (target) {
-        target.active = false;
+        target.disabled = true;
+        target.state = "disabled";
       }
       state.score += 100;
       state.status = "Laser Disabled";
@@ -526,32 +597,60 @@
       const mainColor = beam.color === "cyan" ? COLORS.cyan : COLORS.magenta;
       const glowColor = beam.color === "cyan" ? COLORS.cyanSoft : COLORS.magentaSoft;
 
-      if (beam.active) {
-        const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + beam.phase);
+      if (beam.state === "active") {
+        const pulse = 0.85 + 0.15 * Math.sin(timeSec * 6.0 + beam.cycleOffset);
         ctx.save();
         ctx.lineCap = "round";
 
+        // Soft outer glow
         ctx.strokeStyle = glowColor;
-        ctx.lineWidth = 12 * pulse;
+        ctx.lineWidth = 14 * pulse;
         ctx.shadowColor = mainColor;
-        ctx.shadowBlur = 22;
+        ctx.shadowBlur = 24;
         ctx.beginPath();
         ctx.moveTo(beam.x1, beam.y1);
         ctx.lineTo(beam.x2, beam.y2);
         ctx.stroke();
 
+        // Bright beam body
         ctx.strokeStyle = mainColor;
-        ctx.lineWidth = 3.2;
-        ctx.shadowBlur = 10;
+        ctx.lineWidth = 3.5;
+        ctx.shadowBlur = 12;
         ctx.beginPath();
         ctx.moveTo(beam.x1, beam.y1);
         ctx.lineTo(beam.x2, beam.y2);
         ctx.stroke();
 
+        // Hot white core
         ctx.strokeStyle = "#ffffff";
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 1.1;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.25;
         ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.moveTo(beam.x1, beam.y1);
+        ctx.lineTo(beam.x2, beam.y2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (beam.state === "warning") {
+        // Brief pulsing warning telegraph before beam activates (safe to cross)
+        const blink = 0.4 + 0.6 * Math.abs(Math.sin(timeSec * 18.0));
+        ctx.save();
+        ctx.setLineDash([8, 8]);
+        ctx.strokeStyle = `rgba(255, 200, 87, ${0.45 + 0.45 * beam.warningProgress * blink})`;
+        ctx.lineWidth = 2.2;
+        ctx.shadowColor = "#ffc857";
+        ctx.shadowBlur = 12 * blink;
+        ctx.beginPath();
+        ctx.moveTo(beam.x1, beam.y1);
+        ctx.lineTo(beam.x2, beam.y2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // Inactive or disabled beam: faint track showing emitter line
+        ctx.save();
+        ctx.setLineDash([4, 10]);
+        ctx.strokeStyle = "rgba(108, 132, 181, 0.22)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(beam.x1, beam.y1);
         ctx.lineTo(beam.x2, beam.y2);
@@ -559,7 +658,12 @@
         ctx.restore();
       }
 
-      const nodeColor = beam.active ? mainColor : "#3a4b68";
+      const nodeColor =
+        beam.state === "active"
+          ? mainColor
+          : beam.state === "warning"
+            ? "#ffc857"
+            : "#3a4b68";
       drawLaserEmitterNode(beam.x1, beam.y1, nodeColor);
       drawLaserEmitterNode(beam.x2, beam.y2, nodeColor);
     }
@@ -663,14 +767,15 @@
     const dtSec = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
 
+    const timeSec = nowMs * 0.001;
     if (state.mode === GAME_STATE.PLAYING) {
       state.elapsedSec += dtSec;
       if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
+      updateLasers(state.elapsedSec);
     }
 
     updatePlayer(dtSec);
 
-    const timeSec = nowMs * 0.001;
     const scale = Math.min(viewW / WORLD_W, viewH / WORLD_H);
     const offsetX = (viewW - WORLD_W * scale) / 2;
     const offsetY = (viewH - WORLD_H * scale) / 2;
