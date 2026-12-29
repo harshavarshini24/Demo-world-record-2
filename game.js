@@ -52,109 +52,79 @@
     textMuted: "rgba(182, 216, 240, 0.65)",
   };
 
-  const WALLS = [
-    // Perimeter walls
-    { x: 0, y: 0, w: WORLD_W, h: 36 },
-    { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
-    { x: 0, y: 0, w: 36, h: WORLD_H },
-    { x: WORLD_W - 36, y: 0, w: 36, h: 268 },
-    { x: WORLD_W - 36, y: 452, w: 36, h: WORLD_H - 452 },
+  const LEVELS = [
+    {
+      number: 1,
+      name: "TRAINING ROOM",
+      objective: "Hit switch, cross gate, EXIT",
+      spawn: { x: 144, y: 360 },
+      exitZone: { x: WORLD_W - 36, y: 268, w: 36, h: 184 },
+      walls: [
+        // Perimeter walls
+        { x: 0, y: 0, w: WORLD_W, h: 36 },
+        { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
+        { x: 0, y: 0, w: 36, h: WORLD_H },
+        { x: WORLD_W - 36, y: 0, w: 36, h: 268 },
+        { x: WORLD_W - 36, y: 452, w: 36, h: WORLD_H - 452 },
 
-    // Interior lab pillars / dividers
-    { x: 256, y: 36, w: 32, h: 212 },
-    { x: 256, y: 472, w: 32, h: 212 },
-    { x: 560, y: 216, w: 32, h: 288 },
-    { x: 864, y: 36, w: 32, h: 244 },
-    { x: 864, y: 440, w: 32, h: 244 },
-  ];
+        // Central static obstacle dividing the training room cleanly
+        { x: 420, y: 236, w: 120, h: 248 },
 
-  const EMITTERS = [
-    {
-      id: "laser-entry",
-      x1: 272, y1: 248, x2: 272, y2: 472,
-      color: "magenta",
-      onDuration: 2.8,
-      offDuration: 1.8,
-      warningDuration: 0.9,
-      cycleOffset: 0.0,
-      disabled: false,
-      state: "active",
-      warningProgress: 0,
-    },
-    {
-      id: "laser-mid-top",
-      x1: 576, y1: 36, x2: 576, y2: 216,
-      color: "cyan",
-      onDuration: 2.6,
-      offDuration: 2.0,
-      warningDuration: 0.85,
-      cycleOffset: 1.4,
-      disabled: false,
-      state: "active",
-      warningProgress: 0,
-    },
-    {
-      id: "laser-mid-bot",
-      x1: 576, y1: 504, x2: 576, y2: 684,
-      color: "magenta",
-      onDuration: 2.5,
-      offDuration: 2.2,
-      warningDuration: 0.85,
-      cycleOffset: 2.8,
-      disabled: false,
-      state: "active",
-      warningProgress: 0,
-    },
-    {
-      id: "laser-exit",
-      x1: 880, y1: 280, x2: 880, y2: 440,
-      color: "magenta",
-      onDuration: 3.0,
-      offDuration: 1.6,
-      warningDuration: 0.9,
-      cycleOffset: 0.6,
-      disabled: false,
-      state: "active",
-      warningProgress: 0,
+        // Laser gate bulkhead walls (top & bottom of the single exit lane)
+        { x: 820, y: 36, w: 36, h: 224 },
+        { x: 820, y: 460, w: 36, h: 224 },
+      ],
+      emitters: [
+        {
+          id: "laser-gate-1",
+          x1: 838, y1: 260, x2: 838, y2: 460,
+          color: "magenta",
+          alwaysOn: true,
+          onDuration: 999,
+          offDuration: 0,
+          warningDuration: 0,
+          cycleOffset: 0,
+        },
+      ],
+      switches: [
+        {
+          id: "sw-gate-1",
+          x: 660,
+          y: 168,
+          radius: 20,
+          interactRadius: 60,
+          targetLaserId: "laser-gate-1",
+          disableDuration: 8.0,
+        },
+      ],
     },
   ];
 
-  const SWITCHES = [
-    {
-      id: "sw-entry",
-      x: 184,
-      y: 152,
-      radius: 18,
-      interactRadius: 56,
-      targetLaserId: "laser-entry",
-      disableDuration: 6.0,
+  let WALLS = [];
+  let EMITTERS = [];
+  let SWITCHES = [];
+  let EXIT_ZONE = { x: WORLD_W - 36, y: 268, w: 36, h: 184 };
+  let PLAYER_SPAWN = { x: 144, y: 360 };
+
+  function loadLevel(levelIndex) {
+    const def = LEVELS[levelIndex] || LEVELS[0];
+    state.level = def.number;
+    state.objective = def.objective;
+    PLAYER_SPAWN = { x: def.spawn.x, y: def.spawn.y };
+    EXIT_ZONE = { ...def.exitZone };
+    WALLS = def.walls.map((w) => ({ ...w }));
+    EMITTERS = def.emitters.map((b) => ({
+      ...b,
+      disabled: false,
+      state: "active",
+      warningProgress: 0,
+    }));
+    SWITCHES = def.switches.map((s) => ({
+      ...s,
       remainingSec: 0,
       inRange: false,
-    },
-    {
-      id: "sw-exit",
-      x: 728,
-      y: 540,
-      radius: 18,
-      interactRadius: 56,
-      targetLaserId: "laser-exit",
-      disableDuration: 6.0,
-      remainingSec: 0,
-      inRange: false,
-    },
-  ];
-
-  const EXIT_ZONE = {
-    x: WORLD_W - 36,
-    y: 268,
-    w: 36,
-    h: 184,
-  };
-
-  const PLAYER_SPAWN = {
-    x: 144,
-    y: 360,
-  };
+    }));
+  }
 
   const player = {
     x: PLAYER_SPAWN.x,
@@ -325,6 +295,12 @@
     for (const beam of EMITTERS) {
       if (beam.disabled) {
         beam.state = "disabled";
+        beam.warningProgress = 0;
+        continue;
+      }
+
+      if (beam.alwaysOn) {
+        beam.state = "active";
         beam.warningProgress = 0;
         continue;
       }
@@ -951,6 +927,8 @@
   window.addEventListener("resize", resizeCanvas);
 
   resizeCanvas();
+  loadLevel(0);
+  resetPlayer();
   setGameState(GAME_STATE.TITLE);
   requestAnimationFrame(render);
 })();
