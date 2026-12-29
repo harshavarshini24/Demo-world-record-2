@@ -130,19 +130,23 @@
           id: "l2-upper",
           x1: 520, y1: 36, x2: 520, y2: 342,
           color: "cyan",
-          onDuration: 2.2,
-          offDuration: 2.2,
+          onDuration: 2.6,
+          offDuration: 1.8,
           warningDuration: 0.9,
           cycleOffset: 0.0,
+          moveX: 90,
+          movePeriod: 4.8,
         },
         {
           id: "l2-lower",
           x1: 520, y1: 378, x2: 520, y2: 684,
           color: "magenta",
-          onDuration: 2.2,
-          offDuration: 2.2,
+          onDuration: 2.6,
+          offDuration: 1.8,
           warningDuration: 0.9,
-          cycleOffset: 2.2,
+          cycleOffset: 2.4,
+          moveX: 90,
+          movePeriod: 4.8,
         },
       ],
       switches: [],
@@ -171,6 +175,10 @@
     WALLS = def.walls.map((w) => ({ ...w }));
     EMITTERS = def.emitters.map((b) => ({
       ...b,
+      baseX1: b.x1,
+      baseY1: b.y1,
+      baseX2: b.x2,
+      baseY2: b.y2,
       disabled: false,
       state: "active",
       warningProgress: 0,
@@ -381,6 +389,14 @@
 
   function updateLasers(timeSec) {
     for (const beam of EMITTERS) {
+      // Smooth horizontal sweep with brief pause at each end (for dynamic hazards)
+      if (beam.moveX && beam.movePeriod) {
+        const phase = ((timeSec + beam.cycleOffset) / beam.movePeriod) * Math.PI * 2;
+        const offset = Math.sin(phase) * beam.moveX;
+        beam.x1 = beam.baseX1 + offset;
+        beam.x2 = beam.baseX2 + offset;
+      }
+
       if (beam.disabled) {
         beam.state = "disabled";
         beam.warningProgress = 0;
