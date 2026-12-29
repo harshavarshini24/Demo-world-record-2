@@ -22,6 +22,10 @@
   const overlayKicker = document.getElementById("overlay-kicker");
   const overlayTitle = document.getElementById("title-heading");
   const overlayCopy = document.getElementById("overlay-copy");
+  const tutorialBanner = document.getElementById("tutorial-banner");
+  const tutorialStepEl = document.getElementById("tutorial-step");
+  const tutorialTextEl = document.getElementById("tutorial-text");
+  const btnSkipTutorial = document.getElementById("btn-skip-tutorial");
 
   const GAME_STATE = {
     TITLE: "TITLE",
@@ -149,6 +153,14 @@
     "KeyD",
   ]);
 
+  const TUTORIAL_STEPS = [
+    "Move with WASD or Arrow Keys.",
+    "Approach the glowing switch.",
+    "Press E to disable the laser gate.",
+    "Cross through the safe gate now.",
+    "Reach the cyan EXIT!",
+  ];
+
   const state = {
     mode: GAME_STATE.TITLE,
     level: 1,
@@ -156,6 +168,9 @@
     elapsedSec: 0,
     score: 0,
     status: "Ready",
+    tutorialStep: 0,
+    tutorialSkipped: false,
+    moveDist: 0,
   };
 
   let viewW = WORLD_W;
@@ -289,6 +304,7 @@
     state.score += 100;
     state.status = `Safe (${sw.disableDuration.toFixed(0)}s)`;
     syncHud();
+    syncTutorialUi();
   }
 
   function updateLasers(timeSec) {
@@ -349,6 +365,41 @@
     }
   }
 
+  function syncTutorialUi() {
+    if (!tutorialBanner) return;
+    const active =
+      state.mode === GAME_STATE.PLAYING &&
+      state.level === 1 &&
+      !state.tutorialSkipped &&
+      state.tutorialStep < TUTORIAL_STEPS.length;
+
+    tutorialBanner.classList.toggle("is-hidden", !active);
+    if (active) {
+      if (tutorialStepEl) tutorialStepEl.textContent = `${state.tutorialStep + 1}/${TUTORIAL_STEPS.length}`;
+      if (tutorialTextEl) tutorialTextEl.textContent = TUTORIAL_STEPS[state.tutorialStep];
+    }
+  }
+
+  function advanceTutorial(targetStep) {
+    if (state.tutorialSkipped || state.level !== 1) return;
+    if (targetStep > state.tutorialStep) {
+      state.tutorialStep = targetStep;
+      syncTutorialUi();
+    }
+  }
+
+  function skipTutorial() {
+    state.tutorialSkipped = true;
+    syncTutorialUi();
+  }
+
+  function resetTutorial() {
+    state.tutorialStep = 0;
+    state.tutorialSkipped = false;
+    state.moveDist = 0;
+    syncTutorialUi();
+  }
+
   function setGameState(nextMode) {
     state.mode = nextMode;
     switch (nextMode) {
@@ -398,6 +449,7 @@
         break;
     }
     syncHud();
+    syncTutorialUi();
   }
 
   function resetLevelObjects() {
@@ -426,6 +478,7 @@
     state.score = 0;
     resetPlayer();
     resetLevelObjects();
+    resetTutorial();
     keys.clear();
   }
 
@@ -463,6 +516,8 @@
       const moveY = iy * player.speed * dtSec;
 
       // Axis-separated wall collision for smooth sliding
+      const prevX = player.x;
+      const prevY = player.y;
       const nextX = Math.max(
         player.radius,
         Math.min(WORLD_W - player.radius, player.x + moveX)
@@ -477,6 +532,26 @@
       );
       if (!checkWallCollision(player.x, nextY, player.radius, WALLS)) {
         player.y = nextY;
+      }
+
+      state.moveDist += Math.hypot(player.x - prevX, player.y - prevY);
+      if (state.moveDist > 48 && state.tutorialStep === 0) {
+        advanceTutorial(1);
+      }
+    }
+
+    // Auto-advance Level 1 guidance based on player progress
+    if (state.level === 1 && !state.tutorialSkipped) {
+      const sw = SWITCHES[0];
+      if (sw) {
+        if (sw.inRange && state.tutorialStep <= 1) {
+          advanceTutorial(2);
+        } else if (sw.remainingSec > 0 && state.tutorialStep <= 2) {
+          advanceTutorial(3);
+        }
+      }
+      if (state.tutorialStep === 3 && player.x > 872) {
+        advanceTutorial(4);
       }
     }
 
@@ -504,6 +579,41 @@
     canvas.height = Math.max(1, Math.floor(viewH * dpr));
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function drawTutorialHighlights(timeSec) {
+    if (state.mode !== GAME_STATE.PLAYING || state.level !== 1 || state.tutorialSkipped) {
+      return;
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.0);
+
+    // Highlight switch on steps 1 & 2 (approach / press E)
+    if ((state.tutorialStep === 1 || state.tutorialStep === 2) && SWITCHES[0]) {
+      const sw = SWITCHES[0];
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 242, 255, ${0.4 + 0.45 * pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.radius + 14 + pulse * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Highlight safe route through the gate to the exit on steps 3 & 4
+    if (state.tutorialStep === 3 || state.tutorialStep === 4) {
+      ctx.save();
+      ctx.fillStyle = `rgba(46, 242, 159, ${0.07 + 0.08 * pulse})`;
+      ctx.fillRect(790, 290, 454, 140);
+      ctx.setLineDash([10, 10]);
+      ctx.strokeStyle = `rgba(46, 242, 159, ${0.45 + 0.35 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(790, 360);
+      ctx.lineTo(1230, 360);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawFloor() {
@@ -877,6 +987,7 @@
     ctx.scale(scale, scale);
 
     drawFloor();
+    drawTutorialHighlights(timeSec);
     drawExit(timeSec);
     drawSwitches(timeSec);
     drawLasers(timeSec);
@@ -921,6 +1032,7 @@
 
   if (btnStart) btnStart.addEventListener("click", startOrResume);
   if (btnRestart) btnRestart.addEventListener("click", restartSession);
+  if (btnSkipTutorial) btnSkipTutorial.addEventListener("click", skipTutorial);
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", handleWindowBlur);
