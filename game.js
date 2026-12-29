@@ -120,8 +120,28 @@
   ];
 
   const SWITCHES = [
-    { id: "sw-entry", x: 184, y: 152, radius: 18, targetLaserId: "laser-entry", activated: false },
-    { id: "sw-exit", x: 728, y: 540, radius: 18, targetLaserId: "laser-exit", activated: false },
+    {
+      id: "sw-entry",
+      x: 184,
+      y: 152,
+      radius: 18,
+      interactRadius: 56,
+      targetLaserId: "laser-entry",
+      disableDuration: 6.0,
+      remainingSec: 0,
+      inRange: false,
+    },
+    {
+      id: "sw-exit",
+      x: 728,
+      y: 540,
+      radius: 18,
+      interactRadius: 56,
+      targetLaserId: "laser-exit",
+      disableDuration: 6.0,
+      remainingSec: 0,
+      inRange: false,
+    },
   ];
 
   const EXIT_ZONE = {
@@ -253,12 +273,52 @@
   }
 
   function checkSwitchCollision(cx, cy, r, switches) {
+    // Only switches that are not currently counting down can be activated.
     for (const sw of switches) {
-      if (!sw.activated && circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.radius)) {
+      if (sw.remainingSec <= 0 && circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.interactRadius)) {
         return sw;
       }
     }
     return null;
+  }
+
+  function updateSwitches(dtSec) {
+    for (const sw of SWITCHES) {
+      sw.inRange =
+        sw.remainingSec <= 0 &&
+        circleIntersectsCircle(player.x, player.y, player.radius, sw.x, sw.y, sw.interactRadius);
+
+      if (sw.remainingSec > 0) {
+        sw.remainingSec = Math.max(0, sw.remainingSec - dtSec);
+        if (sw.remainingSec === 0) {
+          const target = EMITTERS.find((b) => b.id === sw.targetLaserId);
+          if (target) {
+            target.disabled = false;
+          }
+          state.status = "Laser Online";
+          syncHud();
+        }
+      }
+    }
+  }
+
+  function activateNearbySwitch() {
+    if (state.mode !== GAME_STATE.PLAYING) return;
+    const sw = checkSwitchCollision(player.x, player.y, player.radius, SWITCHES);
+    if (!sw) return;
+
+    // Prevent repeated activation while timer is running
+    sw.remainingSec = sw.disableDuration;
+    sw.inRange = false;
+
+    const target = EMITTERS.find((b) => b.id === sw.targetLaserId);
+    if (target) {
+      target.disabled = true;
+      target.state = "disabled";
+    }
+    state.score += 100;
+    state.status = `Safe (${sw.disableDuration.toFixed(0)}s)`;
+    syncHud();
   }
 
   function updateLasers(timeSec) {
@@ -371,7 +431,8 @@
       beam.warningProgress = 0;
     }
     for (const sw of SWITCHES) {
-      sw.activated = false;
+      sw.remainingSec = 0;
+      sw.inRange = false;
     }
   }
 
@@ -441,20 +502,6 @@
       if (!checkWallCollision(player.x, nextY, player.radius, WALLS)) {
         player.y = nextY;
       }
-    }
-
-    // Check switch interactions
-    const hitSwitch = checkSwitchCollision(player.x, player.y, player.radius, SWITCHES);
-    if (hitSwitch) {
-      hitSwitch.activated = true;
-      const target = EMITTERS.find((b) => b.id === hitSwitch.targetLaserId);
-      if (target) {
-        target.disabled = true;
-        target.state = "disabled";
-      }
-      state.score += 100;
-      state.status = "Laser Disabled";
-      syncHud();
     }
 
     // Check active laser collision
@@ -571,23 +618,90 @@
   function drawSwitches(timeSec) {
     const pulse = 0.65 + 0.35 * Math.sin(timeSec * 3.2);
     for (const sw of SWITCHES) {
+      const isCountingDown = sw.remainingSec > 0;
+      const progress = isCountingDown ? sw.remainingSec / sw.disableDuration : 0;
+
       ctx.save();
-      const accent = sw.activated ? "#2ef29f" : COLORS.cyan;
-      ctx.fillStyle = sw.activated ? "rgba(46, 242, 159, 0.14)" : "rgba(56, 242, 255, 0.12)";
+
+      // Subtle dashed link line to its controlled laser
+      const target = EMITTERS.find((b) => b.id === sw.targetLaserId);
+      if (target) {
+        ctx.save();
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = isCountingDown ? "rgba(46, 242, 159, 0.25)" : "rgba(56, 242, 255, 0.14)";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(sw.x, sw.y);
+        ctx.lineTo((target.x1 + target.x2) / 2, (target.y1 + target.y2) / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Base switch pad
+      const accent = isCountingDown ? "#2ef29f" : COLORS.cyan;
+      ctx.fillStyle = isCountingDown ? "rgba(46, 242, 159, 0.14)" : "rgba(56, 242, 255, 0.12)";
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
       ctx.shadowColor = accent;
-      ctx.shadowBlur = sw.activated ? 8 : 14 * pulse;
+      ctx.shadowBlur = isCountingDown ? 10 : 14 * pulse;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(sw.x, sw.y, sw.activated ? 6 : 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      // Countdown progress ring while safe timer is active
+      if (isCountingDown) {
+        ctx.shadowBlur = 8;
+        ctx.strokeStyle = "rgba(46, 242, 159, 0.25)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#2ef29f";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(
+          sw.x,
+          sw.y,
+          sw.radius + 7,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * progress
+        );
+        ctx.stroke();
+
+        // Numeric countdown
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#eafff6";
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(sw.remainingSec.toFixed(1), sw.x, sw.y);
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // [E] interaction prompt when player is nearby
+        if (sw.inRange && state.mode === GAME_STATE.PLAYING) {
+          const py = sw.y - sw.radius - 16;
+          ctx.fillStyle = "rgba(8, 16, 31, 0.9)";
+          ctx.strokeStyle = COLORS.cyan;
+          ctx.lineWidth = 1.25;
+          ctx.fillRect(sw.x - 12, py - 10, 24, 20);
+          ctx.strokeRect(sw.x - 12, py - 10, 24, 20);
+
+          ctx.fillStyle = COLORS.text;
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("E", sw.x, py);
+        }
+      }
+
       ctx.restore();
     }
   }
@@ -771,6 +885,7 @@
     if (state.mode === GAME_STATE.PLAYING) {
       state.elapsedSec += dtSec;
       if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
+      updateSwitches(dtSec);
       updateLasers(state.elapsedSec);
     }
 
@@ -805,6 +920,12 @@
         event.preventDefault();
         setGameState(GAME_STATE.PLAYING);
       }
+      return;
+    }
+
+    if (event.code === "KeyE" && !event.repeat) {
+      event.preventDefault();
+      activateNearbySwitch();
       return;
     }
 
