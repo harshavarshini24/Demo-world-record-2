@@ -174,6 +174,69 @@
         { id: "core-b", label: "Core B", x: 740, y: 540, radius: 18 },
       ],
     },
+    {
+      number: 3,
+      name: "FINAL VAULT",
+      objective: "Collect A & B, disable gate, EXIT",
+      spawn: { x: 120, y: 360 },
+      exitZone: { x: WORLD_W - 36, y: 268, w: 36, h: 184 },
+      walls: [
+        // Perimeter walls
+        { x: 0, y: 0, w: WORLD_W, h: 36 },
+        { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
+        { x: 0, y: 0, w: 36, h: 720 },
+        { x: WORLD_W - 36, y: 0, w: 36, h: 268 },
+        { x: WORLD_W - 36, y: 452, w: 36, h: 268 },
+
+        // Compact central cover obstacle (safe pause spot between sweeps)
+        { x: 470, y: 296, w: 96, h: 128 },
+
+        // Extra vertical baffle near the upper/lower core alcoves
+        { x: 740, y: 240, w: 32, h: 240 },
+
+        // Final exit gate bulkheads
+        { x: 960, y: 36, w: 36, h: 232 },
+        { x: 960, y: 452, w: 36, h: 232 },
+      ],
+      emitters: [
+        {
+          id: "l3-sweep",
+          x1: 370, y1: 36, x2: 370, y2: 684,
+          color: "cyan",
+          onDuration: 2.2,
+          offDuration: 1.5,
+          warningDuration: 0.8,
+          cycleOffset: 0.0,
+          moveX: 55,
+          movePeriod: 4.2,
+        },
+        {
+          id: "l3-gate",
+          x1: 978, y1: 268, x2: 978, y2: 452,
+          color: "magenta",
+          alwaysOn: true,
+          onDuration: 999,
+          offDuration: 0,
+          warningDuration: 0,
+          cycleOffset: 0,
+        },
+      ],
+      switches: [
+        {
+          id: "sw-l3-gate",
+          x: 860,
+          y: 360,
+          radius: 18,
+          interactRadius: 62,
+          targetLaserId: "l3-gate",
+          disableDuration: 6.0,
+        },
+      ],
+      targets: [
+        { id: "l3-core-a", label: "Core A", x: 640, y: 120, radius: 18 },
+        { id: "l3-core-b", label: "Core B", x: 640, y: 600, radius: 18 },
+      ],
+    },
   ];
 
   let WALLS = [];
@@ -562,11 +625,11 @@
         break;
       case GAME_STATE.LEVEL_COMPLETE: {
         const hasNext = currentLevelIndex + 1 < LEVELS.length;
-        state.status = `Level ${state.level} Complete`;
+        state.status = hasNext ? `Level ${state.level} Complete` : "All Levels Cleared";
         setOverlay(
           true,
-          hasNext ? "TRAINING COMPLETE" : "SECTOR CLEARED",
-          `LEVEL ${state.level} COMPLETE`,
+          hasNext ? "SECTOR CLEARED" : "MISSION ACCOMPLISHED",
+          hasNext ? `LEVEL ${state.level} COMPLETE` : "VICTORY",
           `Great run! Time: ${formatTime(state.elapsedSec)}  ·  Score: ${state.score}`,
           hasNext ? "Continue" : "Play Again"
         );
