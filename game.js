@@ -96,9 +96,9 @@
           x: 660,
           y: 168,
           radius: 20,
-          interactRadius: 60,
+          interactRadius: 68,
           targetLaserId: "laser-gate-1",
-          disableDuration: 8.0,
+          disableDuration: 10.0,
         },
       ],
     },
@@ -338,9 +338,10 @@
   }
 
   function checkLaserCollision(cx, cy, r, lasers) {
-    // Only active beams trigger the fail state; off/warning/disabled beams are safe.
+    // Forgiving hitbox (0.72 * radius) so grazing the outer glow never causes surprise damage.
+    const hitRadius = r * 0.72;
     for (const beam of lasers) {
-      if (beam.state === "active" && circleIntersectsSegment(cx, cy, r, beam.x1, beam.y1, beam.x2, beam.y2)) {
+      if (beam.state === "active" && circleIntersectsSegment(cx, cy, hitRadius, beam.x1, beam.y1, beam.x2, beam.y2)) {
         return beam;
       }
     }
@@ -428,23 +429,23 @@
         );
         break;
       case GAME_STATE.LEVEL_COMPLETE:
-        state.status = "Level Complete";
+        state.status = "Level 1 Complete";
         setOverlay(
           true,
-          "SECTOR CLEARED",
-          "EXIT REACHED",
-          `Time: ${formatTime(state.elapsedSec)}  ·  Score: ${state.score}`,
-          "Play Again"
+          "TRAINING COMPLETE",
+          "LEVEL 1 COMPLETE",
+          `Great run! Time: ${formatTime(state.elapsedSec)}  ·  Score: ${state.score}`,
+          "Continue"
         );
         break;
       case GAME_STATE.GAME_OVER:
         state.status = "Laser Tripped";
         setOverlay(
           true,
-          "ALARM TRIGGERED",
-          "GAME OVER",
-          "You crossed an active laser beam. Try again.",
-          "Try Again"
+          "OOPS — ALARM TRIPPED",
+          "TRY AGAIN",
+          "The laser gate was still active. Press E at the switch, then cross while it is off.",
+          "Retry"
         );
         break;
     }
@@ -737,14 +738,16 @@
 
       // Countdown progress ring while safe timer is active
       if (isCountingDown) {
-        ctx.shadowBlur = 8;
-        ctx.strokeStyle = "rgba(46, 242, 159, 0.25)";
+        const expiringSoon = sw.remainingSec <= 2.0;
+        const ringColor = expiringSoon ? "#ffc857" : "#2ef29f";
+        ctx.shadowBlur = expiringSoon ? 14 : 8;
+        ctx.strokeStyle = expiringSoon ? "rgba(255, 200, 87, 0.25)" : "rgba(46, 242, 159, 0.25)";
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(sw.x, sw.y, sw.radius + 7, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = "#2ef29f";
+        ctx.strokeStyle = ringColor;
         ctx.lineWidth = 4;
         ctx.lineCap = "round";
         ctx.beginPath();
