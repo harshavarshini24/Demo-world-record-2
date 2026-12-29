@@ -13,6 +13,7 @@
 
   const hudLevel = document.getElementById("hud-level");
   const hudObjective = document.getElementById("hud-objective");
+  const hudObjectives = document.getElementById("hud-objectives");
   const hudTime = document.getElementById("hud-time");
   const hudScore = document.getElementById("hud-score");
   const hudStatus = document.getElementById("hud-status");
@@ -101,17 +102,68 @@
           disableDuration: 10.0,
         },
       ],
+      targets: [],
+    },
+    {
+      number: 2,
+      name: "DUAL CORES",
+      objective: "Collect A & B to unlock EXIT",
+      spawn: { x: 120, y: 360 },
+      exitZone: { x: WORLD_W - 36, y: 268, w: 36, h: 184 },
+      walls: [
+        // Perimeter walls
+        { x: 0, y: 0, w: WORLD_W, h: 36 },
+        { x: 0, y: WORLD_H - 36, w: WORLD_W, h: 36 },
+        { x: 0, y: 0, w: 36, h: 720 },
+        { x: WORLD_W - 36, y: 0, w: 36, h: 268 },
+        { x: WORLD_W - 36, y: 452, w: 36, h: 268 },
+
+        // Split horizontal divider creating readable upper & lower lanes
+        { x: 260, y: 342, w: 540, h: 36 },
+
+        // Guard pillars near exit
+        { x: 960, y: 36, w: 32, h: 200 },
+        { x: 960, y: 484, w: 32, h: 200 },
+      ],
+      emitters: [
+        {
+          id: "l2-upper",
+          x1: 520, y1: 36, x2: 520, y2: 342,
+          color: "cyan",
+          onDuration: 2.2,
+          offDuration: 2.2,
+          warningDuration: 0.9,
+          cycleOffset: 0.0,
+        },
+        {
+          id: "l2-lower",
+          x1: 520, y1: 378, x2: 520, y2: 684,
+          color: "magenta",
+          onDuration: 2.2,
+          offDuration: 2.2,
+          warningDuration: 0.9,
+          cycleOffset: 2.2,
+        },
+      ],
+      switches: [],
+      targets: [
+        { id: "core-a", label: "Core A", x: 740, y: 180, radius: 18 },
+        { id: "core-b", label: "Core B", x: 740, y: 540, radius: 18 },
+      ],
     },
   ];
 
   let WALLS = [];
   let EMITTERS = [];
   let SWITCHES = [];
+  let TARGETS = [];
   let EXIT_ZONE = { x: WORLD_W - 36, y: 268, w: 36, h: 184 };
   let PLAYER_SPAWN = { x: 144, y: 360 };
+  let currentLevelIndex = 0;
 
   function loadLevel(levelIndex) {
-    const def = LEVELS[levelIndex] || LEVELS[0];
+    currentLevelIndex = Math.max(0, Math.min(LEVELS.length - 1, levelIndex));
+    const def = LEVELS[currentLevelIndex];
     state.level = def.number;
     state.objective = def.objective;
     PLAYER_SPAWN = { x: def.spawn.x, y: def.spawn.y };
@@ -127,6 +179,10 @@
       ...s,
       remainingSec: 0,
       inRange: false,
+    }));
+    TARGETS = (def.targets || []).map((t) => ({
+      ...t,
+      collected: false,
     }));
   }
 
@@ -184,9 +240,25 @@
     return `${mins}:${secs}`;
   }
 
+  function areAllTargetsCollected() {
+    return TARGETS.every((t) => t.collected);
+  }
+
   function syncHud() {
     if (hudLevel) hudLevel.textContent = String(state.level).padStart(2, "0");
-    if (hudObjective) hudObjective.textContent = state.objective;
+    if (hudObjective) {
+      if (TARGETS.length > 0 && areAllTargetsCollected()) {
+        hudObjective.textContent = "EXIT unlocked!";
+      } else {
+        hudObjective.textContent = state.objective;
+      }
+    }
+    if (hudObjectives) {
+      hudObjectives.innerHTML = TARGETS.map(
+        (t) =>
+          `<span class="obj-pill${t.collected ? " is-done" : ""}">${t.collected ? "✓ " : ""}${t.label}</span>`
+      ).join("");
+    }
     if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
     if (hudScore) hudScore.textContent = String(state.score);
     if (hudStatus) hudStatus.textContent = state.status;
@@ -428,16 +500,18 @@
           "Resume"
         );
         break;
-      case GAME_STATE.LEVEL_COMPLETE:
-        state.status = "Level 1 Complete";
+      case GAME_STATE.LEVEL_COMPLETE: {
+        const hasNext = currentLevelIndex + 1 < LEVELS.length;
+        state.status = `Level ${state.level} Complete`;
         setOverlay(
           true,
-          "TRAINING COMPLETE",
-          "LEVEL 1 COMPLETE",
+          hasNext ? "TRAINING COMPLETE" : "SECTOR CLEARED",
+          `LEVEL ${state.level} COMPLETE`,
           `Great run! Time: ${formatTime(state.elapsedSec)}  ·  Score: ${state.score}`,
-          "Continue"
+          hasNext ? "Continue" : "Play Again"
         );
         break;
+      }
       case GAME_STATE.GAME_OVER:
         state.status = "Laser Tripped";
         setOverlay(
@@ -463,12 +537,19 @@
       sw.remainingSec = 0;
       sw.inRange = false;
     }
+    for (const t of TARGETS) {
+      t.collected = false;
+    }
   }
 
   function startOrResume() {
     if (state.mode === GAME_STATE.PAUSED) {
       setGameState(GAME_STATE.PLAYING);
       return;
+    }
+    if (state.mode === GAME_STATE.LEVEL_COMPLETE) {
+      const nextIndex = currentLevelIndex + 1 < LEVELS.length ? currentLevelIndex + 1 : 0;
+      loadLevel(nextIndex);
     }
     resetSession();
     setGameState(GAME_STATE.PLAYING);
@@ -556,14 +637,24 @@
       }
     }
 
+    // Check collectible target nodes (Level 2+ objectives)
+    for (const t of TARGETS) {
+      if (!t.collected && circleIntersectsCircle(player.x, player.y, player.radius, t.x, t.y, t.radius)) {
+        t.collected = true;
+        state.score += 150;
+        state.status = areAllTargetsCollected() ? "EXIT Unlocked" : `${t.label} Collected`;
+        syncHud();
+      }
+    }
+
     // Check active laser collision
     if (checkLaserCollision(player.x, player.y, player.radius, EMITTERS)) {
       setGameState(GAME_STATE.GAME_OVER);
       return;
     }
 
-    // Check exit collision
-    if (checkExitCollision(player.x, player.y, player.radius, EXIT_ZONE)) {
+    // Check exit collision (only unlocks when all targets are collected)
+    if (areAllTargetsCollected() && checkExitCollision(player.x, player.y, player.radius, EXIT_ZONE)) {
       state.score += Math.max(100, Math.round(500 - state.elapsedSec * 10));
       setGameState(GAME_STATE.LEVEL_COMPLETE);
     }
@@ -872,45 +963,82 @@
     }
   }
 
+  function drawTargets(timeSec) {
+    const pulse = 0.65 + 0.35 * Math.sin(timeSec * 4.2);
+    for (const t of TARGETS) {
+      if (t.collected) continue;
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.rotate(timeSec * 1.4);
+
+      ctx.shadowColor = COLORS.cyan;
+      ctx.shadowBlur = 18 * pulse;
+      ctx.fillStyle = "rgba(56, 242, 255, 0.2)";
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(-13, -13, 26, 26);
+      ctx.strokeRect(-13, -13, 26, 26);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#eaffff";
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.restore();
+
+      ctx.save();
+      ctx.fillStyle = COLORS.text;
+      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(t.label, t.x, t.y - 26);
+      ctx.restore();
+    }
+  }
+
   function drawExit(timeSec) {
+    const unlocked = areAllTargetsCollected();
     const pulse = 0.75 + 0.25 * Math.sin(timeSec * 2.4);
     const { x, y, w, h } = EXIT_ZONE;
+    const accent = unlocked ? COLORS.cyan : "#ffc857";
 
     ctx.save();
     const floorGlow = ctx.createLinearGradient(x - 140, 0, x, 0);
     floorGlow.addColorStop(0, "rgba(56, 242, 255, 0)");
-    floorGlow.addColorStop(1, `rgba(56, 242, 255, ${0.18 * pulse})`);
+    floorGlow.addColorStop(
+      1,
+      unlocked ? `rgba(56, 242, 255, ${0.18 * pulse})` : `rgba(255, 200, 87, ${0.12 * pulse})`
+    );
     ctx.fillStyle = floorGlow;
     ctx.fillRect(x - 140, y, 140, h);
 
-    ctx.shadowColor = COLORS.cyan;
-    ctx.shadowBlur = 20 * pulse;
-    ctx.fillStyle = "rgba(56, 242, 255, 0.22)";
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = (unlocked ? 20 : 10) * pulse;
+    ctx.fillStyle = unlocked ? "rgba(56, 242, 255, 0.22)" : "rgba(255, 200, 87, 0.14)";
     ctx.fillRect(x + 4, y + 6, w - 10, h - 12);
 
-    ctx.strokeStyle = COLORS.cyan;
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 2.5;
     ctx.strokeRect(x + 4, y + 6, w - 10, h - 12);
 
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = `rgba(56, 242, 255, ${0.5 + 0.35 * pulse})`;
-    ctx.lineWidth = 2;
-    const cy = y + h / 2;
-    for (let i = 0; i < 3; i++) {
-      const cx = x - 62 + i * 18;
-      ctx.beginPath();
-      ctx.moveTo(cx - 6, cy - 10);
-      ctx.lineTo(cx + 4, cy);
-      ctx.lineTo(cx - 6, cy + 10);
-      ctx.stroke();
+    if (unlocked) {
+      ctx.shadowBlur = 8;
+      ctx.strokeStyle = `rgba(56, 242, 255, ${0.5 + 0.35 * pulse})`;
+      ctx.lineWidth = 2;
+      const cy = y + h / 2;
+      for (let i = 0; i < 3; i++) {
+        const cx = x - 62 + i * 18;
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy - 10);
+        ctx.lineTo(cx + 4, cy);
+        ctx.lineTo(cx - 6, cy + 10);
+        ctx.stroke();
+      }
     }
 
     ctx.shadowBlur = 0;
-    ctx.fillStyle = COLORS.text;
+    ctx.fillStyle = unlocked ? COLORS.text : "#ffc857";
     ctx.font = "700 12px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText("EXIT", x - 86, cy);
+    ctx.fillText(unlocked ? "EXIT" : "LOCKED", x - (unlocked ? 86 : 16), y + h / 2);
     ctx.restore();
   }
 
@@ -992,6 +1120,7 @@
     drawFloor();
     drawTutorialHighlights(timeSec);
     drawExit(timeSec);
+    drawTargets(timeSec);
     drawSwitches(timeSec);
     drawLasers(timeSec);
     drawWalls();
