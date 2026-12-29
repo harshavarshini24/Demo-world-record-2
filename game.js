@@ -307,6 +307,101 @@
     "Reach the cyan EXIT!",
   ];
 
+  const effects = [];
+
+  function spawnRing(x, y, color, maxRadius, duration = 0.45) {
+    effects.push({
+      type: "ring",
+      x,
+      y,
+      color,
+      maxRadius,
+      age: 0,
+      duration,
+    });
+  }
+
+  function spawnBurst(x, y, color, count = 10, speed = 110, duration = 0.45) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = speed * (0.6 + Math.random() * 0.6);
+      effects.push({
+        type: "spark",
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        color,
+        age: 0,
+        duration,
+      });
+    }
+  }
+
+  function spawnFloatText(x, y, text, color = "#eaffff") {
+    effects.push({
+      type: "text",
+      x,
+      y,
+      text,
+      color,
+      age: 0,
+      duration: 0.75,
+    });
+  }
+
+  function updateEffects(dtSec) {
+    for (let i = effects.length - 1; i >= 0; i--) {
+      const fx = effects[i];
+      fx.age += dtSec;
+      if (fx.age >= fx.duration) {
+        effects.splice(i, 1);
+        continue;
+      }
+      if (fx.type === "spark") {
+        fx.x += fx.vx * dtSec;
+        fx.y += fx.vy * dtSec;
+        fx.vx *= 0.94;
+        fx.vy *= 0.94;
+      } else if (fx.type === "text") {
+        fx.y -= 36 * dtSec;
+      }
+    }
+  }
+
+  function drawEffects() {
+    for (const fx of effects) {
+      const t = fx.age / fx.duration;
+      const alpha = Math.max(0, 1 - t);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (fx.type === "ring") {
+        const radius = 8 + fx.maxRadius * t;
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = 3 * (1 - t);
+        ctx.shadowColor = fx.color;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (fx.type === "spark") {
+        ctx.fillStyle = fx.color;
+        ctx.shadowColor = fx.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, 2.8 * (1 - t * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.type === "text") {
+        ctx.fillStyle = fx.color;
+        ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(fx.text, fx.x, fx.y);
+      }
+      ctx.restore();
+    }
+  }
+
   const state = {
     mode: GAME_STATE.TITLE,
     level: 1,
@@ -466,6 +561,9 @@
     }
     state.score += 100;
     state.status = `Safe (${sw.disableDuration.toFixed(0)}s)`;
+    spawnRing(sw.x, sw.y, "#2ef29f", 56, 0.45);
+    spawnBurst(sw.x, sw.y, "#2ef29f", 8, 95, 0.4);
+    spawnFloatText(sw.x, sw.y - 26, "+100", "#2ef29f");
     syncHud();
     syncTutorialUi();
   }
@@ -770,13 +868,23 @@
       if (!t.collected && circleIntersectsCircle(player.x, player.y, player.radius, t.x, t.y, t.radius)) {
         t.collected = true;
         state.score += 150;
-        state.status = areAllTargetsCollected() ? "EXIT Unlocked" : `${t.label} Collected`;
+        spawnRing(t.x, t.y, COLORS.cyan, 58, 0.5);
+        spawnBurst(t.x, t.y, COLORS.cyan, 12, 120, 0.45);
+        spawnFloatText(t.x, t.y - 24, "+150", COLORS.cyan);
+
+        const unlockedNow = areAllTargetsCollected();
+        if (unlockedNow) {
+          spawnRing(EXIT_ZONE.x, EXIT_ZONE.y + EXIT_ZONE.h / 2, COLORS.cyan, 95, 0.65);
+          spawnFloatText(EXIT_ZONE.x - 60, EXIT_ZONE.y + EXIT_ZONE.h / 2 - 28, "EXIT UNLOCKED", COLORS.cyan);
+        }
+        state.status = unlockedNow ? "EXIT Unlocked" : `${t.label} Collected`;
         syncHud();
       }
     }
 
     // Check active laser collision
     if (checkLaserCollision(player.x, player.y, player.radius, EMITTERS)) {
+      spawnBurst(player.x, player.y, COLORS.magenta, 14, 140, 0.5);
       setGameState(GAME_STATE.GAME_OVER);
       return;
     }
@@ -784,6 +892,8 @@
     // Check exit collision (only unlocks when all targets are collected)
     if (areAllTargetsCollected() && checkExitCollision(player.x, player.y, player.radius, EXIT_ZONE)) {
       state.score += Math.max(100, Math.round(500 - state.elapsedSec * 10));
+      spawnRing(player.x, player.y, "#2ef29f", 90, 0.6);
+      spawnBurst(player.x, player.y, "#2ef29f", 16, 150, 0.55);
       setGameState(GAME_STATE.LEVEL_COMPLETE);
     }
   }
@@ -1238,6 +1348,7 @@
     }
 
     updatePlayer(dtSec);
+    updateEffects(dtSec);
 
     const scale = Math.min(viewW / WORLD_W, viewH / WORLD_H);
     const offsetX = (viewW - WORLD_W * scale) / 2;
@@ -1256,6 +1367,7 @@
     drawLasers(timeSec);
     drawWalls();
     drawPlayer(timeSec);
+    drawEffects();
 
     ctx.restore();
     requestAnimationFrame(render);
