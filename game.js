@@ -149,7 +149,26 @@
           movePeriod: 4.8,
         },
       ],
-      switches: [],
+      switches: [
+        {
+          id: "sw-l2-upper",
+          x: 340,
+          y: 180,
+          radius: 18,
+          interactRadius: 62,
+          targetLaserId: "l2-upper",
+          disableDuration: 7.0,
+        },
+        {
+          id: "sw-l2-lower",
+          x: 340,
+          y: 540,
+          radius: 18,
+          interactRadius: 62,
+          targetLaserId: "l2-lower",
+          disableDuration: 7.0,
+        },
+      ],
       targets: [
         { id: "core-a", label: "Core A", x: 740, y: 180, radius: 18 },
         { id: "core-b", label: "Core B", x: 740, y: 540, radius: 18 },
@@ -235,6 +254,7 @@
     tutorialStep: 0,
     tutorialSkipped: false,
     moveDist: 0,
+    level2Fails: 0,
   };
 
   let viewW = WORLD_W;
@@ -454,8 +474,32 @@
     }
   }
 
+  function getLevel2Hint() {
+    if (state.level !== 2 || state.mode !== GAME_STATE.PLAYING) return null;
+    if (areAllTargetsCollected()) {
+      return "Both cores collected! Head to the cyan EXIT.";
+    }
+    if (state.level2Fails >= 2) {
+      return "Tip: Press E at a lane switch to pause its moving laser for 7s.";
+    }
+    if (state.elapsedSec > 12) {
+      return "Tip: Use the upper & lower switches, then grab Core A and Core B.";
+    }
+    return null;
+  }
+
   function syncTutorialUi() {
     if (!tutorialBanner) return;
+    if (state.level === 2) {
+      const hint = getLevel2Hint();
+      tutorialBanner.classList.toggle("is-hidden", !hint);
+      if (hint) {
+        if (tutorialStepEl) tutorialStepEl.textContent = "HINT";
+        if (tutorialTextEl) tutorialTextEl.textContent = hint;
+      }
+      return;
+    }
+
     const active =
       state.mode === GAME_STATE.PLAYING &&
       state.level === 1 &&
@@ -529,12 +573,17 @@
         break;
       }
       case GAME_STATE.GAME_OVER:
+        if (state.level === 2) {
+          state.level2Fails += 1;
+        }
         state.status = "Laser Tripped";
         setOverlay(
           true,
           "OOPS — ALARM TRIPPED",
           "TRY AGAIN",
-          "The laser gate was still active. Press E at the switch, then cross while it is off.",
+          state.level === 2
+            ? "Watch the moving beam cycle or press E at the lane switch first."
+            : "The laser gate was still active. Press E at the switch, then cross while it is off.",
           "Retry"
         );
         break;
@@ -1120,6 +1169,9 @@
       if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
       updateSwitches(dtSec);
       updateLasers(state.elapsedSec);
+      if (state.level === 2) {
+        syncTutorialUi();
+      }
     }
 
     updatePlayer(dtSec);
