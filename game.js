@@ -19,6 +19,17 @@
   const btnRestart = document.getElementById("btn-restart");
   const btnStart = document.getElementById("btn-start");
   const titleOverlay = document.getElementById("title-overlay");
+  const overlayKicker = document.getElementById("overlay-kicker");
+  const overlayTitle = document.getElementById("title-heading");
+  const overlayCopy = document.getElementById("overlay-copy");
+
+  const GAME_STATE = {
+    TITLE: "TITLE",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    GAME_OVER: "GAME_OVER",
+  };
 
   const WORLD_W = 1280;
   const WORLD_H = 720;
@@ -58,10 +69,15 @@
   ];
 
   const EMITTERS = [
-    { x1: 272, y1: 248, x2: 272, y2: 472, color: "magenta", phase: 0.0 },
-    { x1: 576, y1: 36, x2: 576, y2: 216, color: "cyan", phase: 1.2 },
-    { x1: 576, y1: 504, x2: 576, y2: 684, color: "magenta", phase: 2.1 },
-    { x1: 880, y1: 280, x2: 880, y2: 440, color: "magenta", phase: 0.7 },
+    { id: "laser-entry", x1: 272, y1: 248, x2: 272, y2: 472, color: "magenta", phase: 0.0, active: true },
+    { id: "laser-mid-top", x1: 576, y1: 36, x2: 576, y2: 216, color: "cyan", phase: 1.2, active: true },
+    { id: "laser-mid-bot", x1: 576, y1: 504, x2: 576, y2: 684, color: "magenta", phase: 2.1, active: true },
+    { id: "laser-exit", x1: 880, y1: 280, x2: 880, y2: 440, color: "magenta", phase: 0.7, active: true },
+  ];
+
+  const SWITCHES = [
+    { id: "sw-entry", x: 184, y: 152, radius: 18, targetLaserId: "laser-entry", activated: false },
+    { id: "sw-exit", x: 728, y: 540, radius: 18, targetLaserId: "laser-exit", activated: false },
   ];
 
   const EXIT_ZONE = {
@@ -100,7 +116,7 @@
   ]);
 
   const state = {
-    started: false,
+    mode: GAME_STATE.TITLE,
     level: 1,
     objective: "Reach the EXIT",
     elapsedSec: 0,
@@ -135,26 +151,16 @@
     player.moving = false;
   }
 
-  function startSession() {
-    state.started = true;
-    state.elapsedSec = 0;
-    state.score = 0;
-    state.status = "Active";
-    resetPlayer();
-    if (titleOverlay) titleOverlay.classList.add("is-hidden");
-    syncHud();
-  }
-
-  function restartSession() {
-    state.elapsedSec = 0;
-    state.score = 0;
-    resetPlayer();
-    if (state.started) {
-      state.status = "Restarted";
-    } else {
-      state.status = "Ready";
-    }
-    syncHud();
+  /* =========================================================
+     Collision Helpers (kept strictly separate from rendering)
+     ========================================================= */
+  function rectIntersectsRect(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
   }
 
   function circleIntersectsRect(cx, cy, r, rect) {
@@ -165,8 +171,164 @@
     return dx * dx + dy * dy < r * r;
   }
 
+  function circleIntersectsCircle(ax, ay, ar, bx, by, br) {
+    const dx = ax - bx;
+    const dy = ay - by;
+    const sum = ar + br;
+    return dx * dx + dy * dy < sum * sum;
+  }
+
+  function pointToSegmentDistanceSq(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) {
+      const ex = px - x1;
+      const ey = py - y1;
+      return ex * ex + ey * ey;
+    }
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    const projX = x1 + t * dx;
+    const projY = y1 + t * dy;
+    const ex = px - projX;
+    const ey = py - projY;
+    return ex * ex + ey * ey;
+  }
+
+  function circleIntersectsSegment(cx, cy, r, x1, y1, x2, y2) {
+    return pointToSegmentDistanceSq(cx, cy, x1, y1, x2, y2) <= r * r;
+  }
+
+  function checkWallCollision(cx, cy, r, walls) {
+    for (const wall of walls) {
+      if (circleIntersectsRect(cx, cy, r, wall)) {
+        return wall;
+      }
+    }
+    return null;
+  }
+
+  function checkSwitchCollision(cx, cy, r, switches) {
+    for (const sw of switches) {
+      if (!sw.activated && circleIntersectsCircle(cx, cy, r, sw.x, sw.y, sw.radius)) {
+        return sw;
+      }
+    }
+    return null;
+  }
+
+  function checkLaserCollision(cx, cy, r, lasers) {
+    const hitRadius = r * 0.85;
+    for (const beam of lasers) {
+      if (beam.active && circleIntersectsSegment(cx, cy, hitRadius, beam.x1, beam.y1, beam.x2, beam.y2)) {
+        return beam;
+      }
+    }
+    return null;
+  }
+
+  function checkExitCollision(cx, cy, r, exitZone) {
+    return circleIntersectsRect(cx, cy, r, exitZone);
+  }
+
+  /* =========================================================
+     Game State Management
+     ========================================================= */
+  function setOverlay(visible, kicker, heading, copy, buttonLabel) {
+    if (!titleOverlay) return;
+    titleOverlay.classList.toggle("is-hidden", !visible);
+    if (visible) {
+      if (overlayKicker) overlayKicker.textContent = kicker;
+      if (overlayTitle) overlayTitle.textContent = heading;
+      if (overlayCopy) overlayCopy.textContent = copy;
+      if (btnStart) btnStart.textContent = buttonLabel;
+    }
+  }
+
+  function setGameState(nextMode) {
+    state.mode = nextMode;
+    switch (nextMode) {
+      case GAME_STATE.TITLE:
+        state.status = "Ready";
+        setOverlay(
+          true,
+          "STEALTH LAB // SECTOR 01",
+          "LASER HALL",
+          "Slip past the glowing emitters and reach the cyan exit.",
+          "Start"
+        );
+        break;
+      case GAME_STATE.PLAYING:
+        state.status = "Active";
+        setOverlay(false);
+        break;
+      case GAME_STATE.PAUSED:
+        state.status = "Paused";
+        setOverlay(
+          true,
+          "SYSTEM PAUSED",
+          "PAUSED",
+          "Take a breath. Press Resume or P to continue.",
+          "Resume"
+        );
+        break;
+      case GAME_STATE.LEVEL_COMPLETE:
+        state.status = "Level Complete";
+        setOverlay(
+          true,
+          "SECTOR CLEARED",
+          "EXIT REACHED",
+          `Time: ${formatTime(state.elapsedSec)}  ·  Score: ${state.score}`,
+          "Play Again"
+        );
+        break;
+      case GAME_STATE.GAME_OVER:
+        state.status = "Laser Tripped";
+        setOverlay(
+          true,
+          "ALARM TRIGGERED",
+          "GAME OVER",
+          "You crossed an active laser beam. Try again.",
+          "Try Again"
+        );
+        break;
+    }
+    syncHud();
+  }
+
+  function resetLevelObjects() {
+    for (const beam of EMITTERS) {
+      beam.active = true;
+    }
+    for (const sw of SWITCHES) {
+      sw.activated = false;
+    }
+  }
+
+  function startOrResume() {
+    if (state.mode === GAME_STATE.PAUSED) {
+      setGameState(GAME_STATE.PLAYING);
+      return;
+    }
+    resetSession();
+    setGameState(GAME_STATE.PLAYING);
+  }
+
+  function resetSession() {
+    state.elapsedSec = 0;
+    state.score = 0;
+    resetPlayer();
+    resetLevelObjects();
+    keys.clear();
+  }
+
+  function restartSession() {
+    resetSession();
+    setGameState(state.mode === GAME_STATE.TITLE ? GAME_STATE.TITLE : GAME_STATE.PLAYING);
+  }
+
   function updatePlayer(dtSec) {
-    if (!state.started) {
+    if (state.mode !== GAME_STATE.PLAYING) {
       player.moving = false;
       return;
     }
@@ -181,35 +343,59 @@
 
     if (ix === 0 && iy === 0) {
       player.moving = false;
+    } else {
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+
+      player.facingX = ix;
+      player.facingY = iy;
+      player.moving = true;
+
+      const moveX = ix * player.speed * dtSec;
+      const moveY = iy * player.speed * dtSec;
+
+      // Axis-separated wall collision for smooth sliding
+      const nextX = Math.max(
+        player.radius,
+        Math.min(WORLD_W - player.radius, player.x + moveX)
+      );
+      if (!checkWallCollision(nextX, player.y, player.radius, WALLS)) {
+        player.x = nextX;
+      }
+
+      const nextY = Math.max(
+        player.radius,
+        Math.min(WORLD_H - player.radius, player.y + moveY)
+      );
+      if (!checkWallCollision(player.x, nextY, player.radius, WALLS)) {
+        player.y = nextY;
+      }
+    }
+
+    // Check switch interactions
+    const hitSwitch = checkSwitchCollision(player.x, player.y, player.radius, SWITCHES);
+    if (hitSwitch) {
+      hitSwitch.activated = true;
+      const target = EMITTERS.find((b) => b.id === hitSwitch.targetLaserId);
+      if (target) {
+        target.active = false;
+      }
+      state.score += 100;
+      state.status = "Laser Disabled";
+      syncHud();
+    }
+
+    // Check active laser collision
+    if (checkLaserCollision(player.x, player.y, player.radius, EMITTERS)) {
+      setGameState(GAME_STATE.GAME_OVER);
       return;
     }
 
-    const len = Math.hypot(ix, iy);
-    ix /= len;
-    iy /= len;
-
-    player.facingX = ix;
-    player.facingY = iy;
-    player.moving = true;
-
-    const moveX = ix * player.speed * dtSec;
-    const moveY = iy * player.speed * dtSec;
-
-    // Axis-separated collision for smooth wall sliding
-    const nextX = Math.max(
-      player.radius,
-      Math.min(WORLD_W - player.radius, player.x + moveX)
-    );
-    if (!WALLS.some((wall) => circleIntersectsRect(nextX, player.y, player.radius, wall))) {
-      player.x = nextX;
-    }
-
-    const nextY = Math.max(
-      player.radius,
-      Math.min(WORLD_H - player.radius, player.y + moveY)
-    );
-    if (!WALLS.some((wall) => circleIntersectsRect(player.x, nextY, player.radius, wall))) {
-      player.y = nextY;
+    // Check exit collision
+    if (checkExitCollision(player.x, player.y, player.radius, EXIT_ZONE)) {
+      state.score += Math.max(100, Math.round(500 - state.elapsedSec * 10));
+      setGameState(GAME_STATE.LEVEL_COMPLETE);
     }
   }
 
@@ -311,44 +497,71 @@
     ctx.restore();
   }
 
+  function drawSwitches(timeSec) {
+    const pulse = 0.65 + 0.35 * Math.sin(timeSec * 3.2);
+    for (const sw of SWITCHES) {
+      ctx.save();
+      const accent = sw.activated ? "#2ef29f" : COLORS.cyan;
+      ctx.fillStyle = sw.activated ? "rgba(46, 242, 159, 0.14)" : "rgba(56, 242, 255, 0.12)";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = sw.activated ? 8 : 14 * pulse;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.activated ? 6 : 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawLasers(timeSec) {
     for (const beam of EMITTERS) {
-      const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + beam.phase);
       const mainColor = beam.color === "cyan" ? COLORS.cyan : COLORS.magenta;
       const glowColor = beam.color === "cyan" ? COLORS.cyanSoft : COLORS.magentaSoft;
 
-      ctx.save();
-      ctx.lineCap = "round";
+      if (beam.active) {
+        const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + beam.phase);
+        ctx.save();
+        ctx.lineCap = "round";
 
-      ctx.strokeStyle = glowColor;
-      ctx.lineWidth = 12 * pulse;
-      ctx.shadowColor = mainColor;
-      ctx.shadowBlur = 22;
-      ctx.beginPath();
-      ctx.moveTo(beam.x1, beam.y1);
-      ctx.lineTo(beam.x2, beam.y2);
-      ctx.stroke();
+        ctx.strokeStyle = glowColor;
+        ctx.lineWidth = 12 * pulse;
+        ctx.shadowColor = mainColor;
+        ctx.shadowBlur = 22;
+        ctx.beginPath();
+        ctx.moveTo(beam.x1, beam.y1);
+        ctx.lineTo(beam.x2, beam.y2);
+        ctx.stroke();
 
-      ctx.strokeStyle = mainColor;
-      ctx.lineWidth = 3.2;
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.moveTo(beam.x1, beam.y1);
-      ctx.lineTo(beam.x2, beam.y2);
-      ctx.stroke();
+        ctx.strokeStyle = mainColor;
+        ctx.lineWidth = 3.2;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(beam.x1, beam.y1);
+        ctx.lineTo(beam.x2, beam.y2);
+        ctx.stroke();
 
-      ctx.strokeStyle = "#ffffff";
-      ctx.globalAlpha = 0.85;
-      ctx.lineWidth = 1.1;
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.moveTo(beam.x1, beam.y1);
-      ctx.lineTo(beam.x2, beam.y2);
-      ctx.stroke();
-      ctx.restore();
+        ctx.strokeStyle = "#ffffff";
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 1.1;
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.moveTo(beam.x1, beam.y1);
+        ctx.lineTo(beam.x2, beam.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
-      drawLaserEmitterNode(beam.x1, beam.y1, mainColor);
-      drawLaserEmitterNode(beam.x2, beam.y2, mainColor);
+      const nodeColor = beam.active ? mainColor : "#3a4b68";
+      drawLaserEmitterNode(beam.x1, beam.y1, nodeColor);
+      drawLaserEmitterNode(beam.x2, beam.y2, nodeColor);
     }
   }
 
@@ -450,7 +663,7 @@
     const dtSec = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
 
-    if (state.started) {
+    if (state.mode === GAME_STATE.PLAYING) {
       state.elapsedSec += dtSec;
       if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
     }
@@ -469,6 +682,7 @@
 
     drawFloor();
     drawExit(timeSec);
+    drawSwitches(timeSec);
     drawLasers(timeSec);
     drawWalls();
     drawPlayer(timeSec);
@@ -478,6 +692,17 @@
   }
 
   function handleKeyDown(event) {
+    if (event.code === "KeyP" || event.code === "Escape") {
+      if (state.mode === GAME_STATE.PLAYING) {
+        event.preventDefault();
+        setGameState(GAME_STATE.PAUSED);
+      } else if (state.mode === GAME_STATE.PAUSED) {
+        event.preventDefault();
+        setGameState(GAME_STATE.PLAYING);
+      }
+      return;
+    }
+
     if (MOVEMENT_KEYS.has(event.code)) {
       event.preventDefault();
       keys.add(event.code);
@@ -492,7 +717,7 @@
     keys.clear();
   }
 
-  if (btnStart) btnStart.addEventListener("click", startSession);
+  if (btnStart) btnStart.addEventListener("click", startOrResume);
   if (btnRestart) btnRestart.addEventListener("click", restartSession);
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
@@ -500,6 +725,6 @@
   window.addEventListener("resize", resizeCanvas);
 
   resizeCanvas();
-  syncHud();
+  setGameState(GAME_STATE.TITLE);
   requestAnimationFrame(render);
 })();
