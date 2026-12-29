@@ -408,6 +408,7 @@
     objective: "Reach the EXIT",
     elapsedSec: 0,
     score: 0,
+    levelStartScore: 0,
     status: "Ready",
     tutorialStep: 0,
     tutorialSkipped: false,
@@ -559,11 +560,11 @@
       target.disabled = true;
       target.state = "disabled";
     }
-    state.score += 100;
+    state.score += 50;
     state.status = `Safe (${sw.disableDuration.toFixed(0)}s)`;
     spawnRing(sw.x, sw.y, "#2ef29f", 56, 0.45);
     spawnBurst(sw.x, sw.y, "#2ef29f", 8, 95, 0.4);
-    spawnFloatText(sw.x, sw.y - 26, "+100", "#2ef29f");
+    spawnFloatText(sw.x, sw.y - 26, "+50", "#2ef29f");
     syncHud();
     syncTutorialUi();
   }
@@ -774,16 +775,33 @@
       return;
     }
     if (state.mode === GAME_STATE.LEVEL_COMPLETE) {
-      const nextIndex = currentLevelIndex + 1 < LEVELS.length ? currentLevelIndex + 1 : 0;
-      loadLevel(nextIndex);
+      if (currentLevelIndex + 1 < LEVELS.length) {
+        state.levelStartScore = state.score;
+        loadLevel(currentLevelIndex + 1);
+      } else {
+        state.score = 0;
+        state.levelStartScore = 0;
+        state.level2Fails = 0;
+        loadLevel(0);
+      }
+      resetSession(true);
+      setGameState(GAME_STATE.PLAYING);
+      return;
     }
-    resetSession();
+    if (state.mode === GAME_STATE.TITLE) {
+      state.score = 0;
+      state.levelStartScore = 0;
+    }
+    resetSession(false);
     setGameState(GAME_STATE.PLAYING);
   }
 
-  function resetSession() {
+  function resetSession(keepScore = false) {
     state.elapsedSec = 0;
-    state.score = 0;
+    if (!keepScore) {
+      state.score = state.levelStartScore;
+    }
+    effects.length = 0;
     resetPlayer();
     resetLevelObjects();
     resetTutorial();
@@ -791,7 +809,7 @@
   }
 
   function restartSession() {
-    resetSession();
+    resetSession(false);
     setGameState(state.mode === GAME_STATE.TITLE ? GAME_STATE.TITLE : GAME_STATE.PLAYING);
   }
 
@@ -874,8 +892,9 @@
 
         const unlockedNow = areAllTargetsCollected();
         if (unlockedNow) {
+          state.score += 100;
           spawnRing(EXIT_ZONE.x, EXIT_ZONE.y + EXIT_ZONE.h / 2, COLORS.cyan, 95, 0.65);
-          spawnFloatText(EXIT_ZONE.x - 60, EXIT_ZONE.y + EXIT_ZONE.h / 2 - 28, "EXIT UNLOCKED", COLORS.cyan);
+          spawnFloatText(EXIT_ZONE.x - 60, EXIT_ZONE.y + EXIT_ZONE.h / 2 - 28, "EXIT UNLOCKED +100", COLORS.cyan);
         }
         state.status = unlockedNow ? "EXIT Unlocked" : `${t.label} Collected`;
         syncHud();
@@ -891,7 +910,9 @@
 
     // Check exit collision (only unlocks when all targets are collected)
     if (areAllTargetsCollected() && checkExitCollision(player.x, player.y, player.radius, EXIT_ZONE)) {
-      state.score += Math.max(100, Math.round(500 - state.elapsedSec * 10));
+      const baseBonus = 300;
+      const timeBonus = Math.max(0, Math.round(150 - state.elapsedSec * 3));
+      state.score += baseBonus + timeBonus;
       spawnRing(player.x, player.y, "#2ef29f", 90, 0.6);
       spawnBurst(player.x, player.y, "#2ef29f", 16, 150, 0.55);
       setGameState(GAME_STATE.LEVEL_COMPLETE);
