@@ -11,6 +11,15 @@
     return;
   }
 
+  const hudLevel = document.getElementById("hud-level");
+  const hudObjective = document.getElementById("hud-objective");
+  const hudTime = document.getElementById("hud-time");
+  const hudScore = document.getElementById("hud-score");
+  const hudStatus = document.getElementById("hud-status");
+  const btnRestart = document.getElementById("btn-restart");
+  const btnStart = document.getElementById("btn-start");
+  const titleOverlay = document.getElementById("title-overlay");
+
   const WORLD_W = 1280;
   const WORLD_H = 720;
 
@@ -40,12 +49,10 @@
     { x: WORLD_W - 36, y: 0, w: 36, h: 268 },
     { x: WORLD_W - 36, y: 452, w: 36, h: WORLD_H - 452 },
 
-    // Interior lab pillars / dividers (leave clear sightlines and walkable path)
+    // Interior lab pillars / dividers
     { x: 256, y: 36, w: 32, h: 212 },
     { x: 256, y: 472, w: 32, h: 212 },
-
     { x: 560, y: 216, w: 32, h: 288 },
-
     { x: 864, y: 36, w: 32, h: 244 },
     { x: 864, y: 440, w: 32, h: 244 },
   ];
@@ -64,8 +71,53 @@
     h: 184,
   };
 
+  const state = {
+    started: false,
+    level: 1,
+    objective: "Reach the EXIT",
+    elapsedSec: 0,
+    score: 0,
+    status: "Ready",
+  };
+
   let viewW = WORLD_W;
   let viewH = WORLD_H;
+  let lastFrameMs = performance.now();
+
+  function formatTime(totalSec) {
+    const whole = Math.max(0, Math.floor(totalSec));
+    const mins = String(Math.floor(whole / 60)).padStart(2, "0");
+    const secs = String(whole % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
+
+  function syncHud() {
+    if (hudLevel) hudLevel.textContent = String(state.level).padStart(2, "0");
+    if (hudObjective) hudObjective.textContent = state.objective;
+    if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
+    if (hudScore) hudScore.textContent = String(state.score);
+    if (hudStatus) hudStatus.textContent = state.status;
+  }
+
+  function startSession() {
+    state.started = true;
+    state.elapsedSec = 0;
+    state.score = 0;
+    state.status = "Active";
+    if (titleOverlay) titleOverlay.classList.add("is-hidden");
+    syncHud();
+  }
+
+  function restartSession() {
+    state.elapsedSec = 0;
+    state.score = 0;
+    if (state.started) {
+      state.status = "Restarted";
+    } else {
+      state.status = "Ready";
+    }
+    syncHud();
+  }
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
@@ -95,7 +147,6 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Subtle grid floor
     const step = 40;
     const majorEvery = 4;
 
@@ -116,7 +167,6 @@
       ctx.stroke();
     }
 
-    // Subtle start pad indicator (left side)
     ctx.save();
     ctx.strokeStyle = "rgba(56, 242, 255, 0.32)";
     ctx.lineWidth = 1.5;
@@ -133,19 +183,15 @@
 
   function drawWalls() {
     for (const wall of WALLS) {
-      // Soft drop shadow for wall depth
       ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
       ctx.fillRect(wall.x + 4, wall.y + 4, wall.w, wall.h);
 
-      // Wall base
       ctx.fillStyle = COLORS.wallFill;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
-      // Inner bevel plate
       ctx.fillStyle = COLORS.wallTop;
       ctx.fillRect(wall.x + 3, wall.y + 3, Math.max(0, wall.w - 6), Math.max(0, wall.h - 6));
 
-      // Crisp luminous edge outline
       ctx.strokeStyle = COLORS.wallEdge;
       ctx.lineWidth = 1.25;
       ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
@@ -180,7 +226,6 @@
       ctx.save();
       ctx.lineCap = "round";
 
-      // Wide outer glow
       ctx.strokeStyle = glowColor;
       ctx.lineWidth = 12 * pulse;
       ctx.shadowColor = mainColor;
@@ -190,7 +235,6 @@
       ctx.lineTo(beam.x2, beam.y2);
       ctx.stroke();
 
-      // Luminous inner beam
       ctx.strokeStyle = mainColor;
       ctx.lineWidth = 3.2;
       ctx.shadowBlur = 10;
@@ -199,7 +243,6 @@
       ctx.lineTo(beam.x2, beam.y2);
       ctx.stroke();
 
-      // Crisp hot core
       ctx.strokeStyle = "#ffffff";
       ctx.globalAlpha = 0.85;
       ctx.lineWidth = 1.1;
@@ -220,14 +263,12 @@
     const { x, y, w, h } = EXIT_ZONE;
 
     ctx.save();
-    // Reachable corridor floor glow leading into the exit
     const floorGlow = ctx.createLinearGradient(x - 140, 0, x, 0);
     floorGlow.addColorStop(0, "rgba(56, 242, 255, 0)");
     floorGlow.addColorStop(1, `rgba(56, 242, 255, ${0.18 * pulse})`);
     ctx.fillStyle = floorGlow;
     ctx.fillRect(x - 140, y, 140, h);
 
-    // Exit portal bar
     ctx.shadowColor = COLORS.cyan;
     ctx.shadowBlur = 20 * pulse;
     ctx.fillStyle = "rgba(56, 242, 255, 0.22)";
@@ -237,7 +278,6 @@
     ctx.lineWidth = 2.5;
     ctx.strokeRect(x + 4, y + 6, w - 10, h - 12);
 
-    // Subtle directional chevrons pointing toward exit
     ctx.shadowBlur = 8;
     ctx.strokeStyle = `rgba(56, 242, 255, ${0.5 + 0.35 * pulse})`;
     ctx.lineWidth = 2;
@@ -251,7 +291,6 @@
       ctx.stroke();
     }
 
-    // High-contrast label
     ctx.shadowBlur = 0;
     ctx.fillStyle = COLORS.text;
     ctx.font = "700 12px system-ui, -apple-system, sans-serif";
@@ -261,22 +300,15 @@
     ctx.restore();
   }
 
-  function drawHeaderLabel() {
-    ctx.save();
-    ctx.fillStyle = COLORS.text;
-    ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText("LASER HALL", 56, 18);
-
-    ctx.fillStyle = COLORS.textMuted;
-    ctx.font = "500 11px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "right";
-    ctx.fillText("STEALTH LAB // SECTOR 01", WORLD_W - 56, 18);
-    ctx.restore();
-  }
-
   function render(nowMs) {
+    const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    lastFrameMs = nowMs;
+
+    if (state.started) {
+      state.elapsedSec += dtSec;
+      if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
+    }
+
     const timeSec = nowMs * 0.001;
     const scale = Math.min(viewW / WORLD_W, viewH / WORLD_H);
     const offsetX = (viewW - WORLD_W * scale) / 2;
@@ -291,13 +323,16 @@
     drawExit(timeSec);
     drawLasers(timeSec);
     drawWalls();
-    drawHeaderLabel();
 
     ctx.restore();
     requestAnimationFrame(render);
   }
 
+  if (btnStart) btnStart.addEventListener("click", startSession);
+  if (btnRestart) btnRestart.addEventListener("click", restartSession);
   window.addEventListener("resize", resizeCanvas);
+
   resizeCanvas();
+  syncHud();
   requestAnimationFrame(render);
 })();
