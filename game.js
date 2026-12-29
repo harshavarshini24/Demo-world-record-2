@@ -71,6 +71,34 @@
     h: 184,
   };
 
+  const PLAYER_SPAWN = {
+    x: 144,
+    y: 360,
+  };
+
+  const player = {
+    x: PLAYER_SPAWN.x,
+    y: PLAYER_SPAWN.y,
+    radius: 16,
+    speed: 260,
+    facingX: 1,
+    facingY: 0,
+    moving: false,
+  };
+
+  const keys = new Set();
+
+  const MOVEMENT_KEYS = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "KeyW",
+    "KeyA",
+    "KeyS",
+    "KeyD",
+  ]);
+
   const state = {
     started: false,
     level: 1,
@@ -99,11 +127,20 @@
     if (hudStatus) hudStatus.textContent = state.status;
   }
 
+  function resetPlayer() {
+    player.x = PLAYER_SPAWN.x;
+    player.y = PLAYER_SPAWN.y;
+    player.facingX = 1;
+    player.facingY = 0;
+    player.moving = false;
+  }
+
   function startSession() {
     state.started = true;
     state.elapsedSec = 0;
     state.score = 0;
     state.status = "Active";
+    resetPlayer();
     if (titleOverlay) titleOverlay.classList.add("is-hidden");
     syncHud();
   }
@@ -111,12 +148,69 @@
   function restartSession() {
     state.elapsedSec = 0;
     state.score = 0;
+    resetPlayer();
     if (state.started) {
       state.status = "Restarted";
     } else {
       state.status = "Ready";
     }
     syncHud();
+  }
+
+  function circleIntersectsRect(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function updatePlayer(dtSec) {
+    if (!state.started) {
+      player.moving = false;
+      return;
+    }
+
+    let ix = 0;
+    let iy = 0;
+
+    if (keys.has("ArrowLeft") || keys.has("KeyA")) ix -= 1;
+    if (keys.has("ArrowRight") || keys.has("KeyD")) ix += 1;
+    if (keys.has("ArrowUp") || keys.has("KeyW")) iy -= 1;
+    if (keys.has("ArrowDown") || keys.has("KeyS")) iy += 1;
+
+    if (ix === 0 && iy === 0) {
+      player.moving = false;
+      return;
+    }
+
+    const len = Math.hypot(ix, iy);
+    ix /= len;
+    iy /= len;
+
+    player.facingX = ix;
+    player.facingY = iy;
+    player.moving = true;
+
+    const moveX = ix * player.speed * dtSec;
+    const moveY = iy * player.speed * dtSec;
+
+    // Axis-separated collision for smooth wall sliding
+    const nextX = Math.max(
+      player.radius,
+      Math.min(WORLD_W - player.radius, player.x + moveX)
+    );
+    if (!WALLS.some((wall) => circleIntersectsRect(nextX, player.y, player.radius, wall))) {
+      player.x = nextX;
+    }
+
+    const nextY = Math.max(
+      player.radius,
+      Math.min(WORLD_H - player.radius, player.y + moveY)
+    );
+    if (!WALLS.some((wall) => circleIntersectsRect(player.x, nextY, player.radius, wall))) {
+      player.y = nextY;
+    }
   }
 
   function resizeCanvas() {
@@ -300,14 +394,68 @@
     ctx.restore();
   }
 
+  function drawPlayer(timeSec) {
+    const idlePulse = 0.5 + 0.5 * Math.sin(timeSec * 3.8);
+    const bobY = player.moving ? 0 : Math.sin(timeSec * 4.2) * 2.2;
+    const px = player.x;
+    const py = player.y + bobY;
+    const r = player.radius;
+
+    ctx.save();
+    // Soft ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.beginPath();
+    ctx.ellipse(player.x, player.y + r + 2, r * 0.85, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle pulsing aura ring
+    ctx.strokeStyle = `rgba(56, 242, 255, ${0.28 + 0.35 * idlePulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py, r + 4 + idlePulse * 3, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Outer suit body
+    ctx.shadowColor = COLORS.cyan;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = "#0e223d";
+    ctx.strokeStyle = COLORS.cyan;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner core plate
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#1c3f66";
+    ctx.beginPath();
+    ctx.arc(px, py, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Directional visor glow
+    const vx = px + player.facingX * (r * 0.52);
+    const vy = py + player.facingY * (r * 0.52);
+    ctx.shadowColor = "#ffffff";
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = "#e6fdff";
+    ctx.beginPath();
+    ctx.arc(vx, vy, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render(nowMs) {
-    const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    const dtSec = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
 
     if (state.started) {
       state.elapsedSec += dtSec;
       if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
     }
+
+    updatePlayer(dtSec);
 
     const timeSec = nowMs * 0.001;
     const scale = Math.min(viewW / WORLD_W, viewH / WORLD_H);
@@ -323,13 +471,32 @@
     drawExit(timeSec);
     drawLasers(timeSec);
     drawWalls();
+    drawPlayer(timeSec);
 
     ctx.restore();
     requestAnimationFrame(render);
   }
 
+  function handleKeyDown(event) {
+    if (MOVEMENT_KEYS.has(event.code)) {
+      event.preventDefault();
+      keys.add(event.code);
+    }
+  }
+
+  function handleKeyUp(event) {
+    keys.delete(event.code);
+  }
+
+  function handleWindowBlur() {
+    keys.clear();
+  }
+
   if (btnStart) btnStart.addEventListener("click", startSession);
   if (btnRestart) btnRestart.addEventListener("click", restartSession);
+  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", handleWindowBlur);
   window.addEventListener("resize", resizeCanvas);
 
   resizeCanvas();
