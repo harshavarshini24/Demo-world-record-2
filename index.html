@@ -29,13 +29,18 @@
         </div>
         <div class="hud-item hud-item-wide">
           <span class="hud-label">Status</span>
-          <span class="hud-value hud-status" id="hud-status">Ready</span>
+          <span class="hud-value hud-status" id="hud-status" aria-live="polite">Ready</span>
         </div>
       </div>
 
-      <button type="button" class="btn btn-restart" id="btn-restart" aria-label="Restart level">
-        Restart
-      </button>
+      <div class="hud-actions">
+        <button type="button" class="btn btn-mute" id="btn-mute" aria-pressed="false" aria-label="Toggle sound">
+          Sound: ON
+        </button>
+        <button type="button" class="btn btn-restart" id="btn-restart" aria-label="Restart level">
+          ↻ Restart
+        </button>
+      </div>
     </header>
 
     <section class="stage-frame">

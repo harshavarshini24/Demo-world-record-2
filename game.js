@@ -18,6 +18,7 @@
   const hudScore = document.getElementById("hud-score");
   const hudStatus = document.getElementById("hud-status");
   const btnRestart = document.getElementById("btn-restart");
+  const btnMute = document.getElementById("btn-mute");
   const btnStart = document.getElementById("btn-start");
   const titleOverlay = document.getElementById("title-overlay");
   const overlayKicker = document.getElementById("overlay-kicker");
@@ -307,6 +308,84 @@
     "Reach the cyan EXIT!",
   ];
 
+  /* =========================================================
+     Optional Web Audio (browser-safe, user-interaction gated)
+     ========================================================= */
+  let audioCtx = null;
+  let isMuted = false;
+
+  function unlockAudio() {
+    if (isMuted) return;
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch {
+      audioCtx = null;
+    }
+  }
+
+  function playTone(freq, durationSec, type = "sine", gainPeak = 0.08, slideTo = null) {
+    if (isMuted || !audioCtx || audioCtx.state !== "running") return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, now + durationSec);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    } catch {
+      // Fail silently so gameplay is never affected.
+    }
+  }
+
+  function playSwitchSound() {
+    playTone(440, 0.14, "triangle", 0.09, 660);
+  }
+
+  function playCollectSound() {
+    playTone(587.33, 0.12, "sine", 0.09, 880);
+  }
+
+  function playUnlockSound() {
+    playTone(523.25, 0.16, "triangle", 0.09, 1046.5);
+  }
+
+  function playFailSound() {
+    playTone(220, 0.28, "sawtooth", 0.06, 95);
+  }
+
+  function playSuccessSound() {
+    playTone(523.25, 0.15, "triangle", 0.09, 783.99);
+    setTimeout(() => playTone(783.99, 0.22, "triangle", 0.09, 1046.5), 110);
+  }
+
+  function toggleMute() {
+    isMuted = !isMuted;
+    if (btnMute) {
+      btnMute.setAttribute("aria-pressed", String(isMuted));
+      btnMute.textContent = isMuted ? "Sound: OFF" : "Sound: ON";
+    }
+    if (!isMuted) {
+      unlockAudio();
+      playTone(520, 0.08, "sine", 0.05);
+    }
+  }
+
   const effects = [];
 
   function spawnRing(x, y, color, maxRadius, duration = 0.45) {
@@ -443,7 +522,7 @@
     if (hudObjectives) {
       hudObjectives.innerHTML = TARGETS.map(
         (t) =>
-          `<span class="obj-pill${t.collected ? " is-done" : ""}">${t.collected ? "✓ " : ""}${t.label}</span>`
+          `<span class="obj-pill${t.collected ? " is-done" : ""}">${t.collected ? "✓ " : "○ "}${t.label}</span>`
       ).join("");
     }
     if (hudTime) hudTime.textContent = formatTime(state.elapsedSec);
@@ -565,6 +644,7 @@
     spawnRing(sw.x, sw.y, "#2ef29f", 56, 0.45);
     spawnBurst(sw.x, sw.y, "#2ef29f", 8, 95, 0.4);
     spawnFloatText(sw.x, sw.y - 26, "+50", "#2ef29f");
+    playSwitchSound();
     syncHud();
     syncTutorialUi();
   }
@@ -895,6 +975,9 @@
           state.score += 100;
           spawnRing(EXIT_ZONE.x, EXIT_ZONE.y + EXIT_ZONE.h / 2, COLORS.cyan, 95, 0.65);
           spawnFloatText(EXIT_ZONE.x - 60, EXIT_ZONE.y + EXIT_ZONE.h / 2 - 28, "EXIT UNLOCKED +100", COLORS.cyan);
+          playUnlockSound();
+        } else {
+          playCollectSound();
         }
         state.status = unlockedNow ? "EXIT Unlocked" : `${t.label} Collected`;
         syncHud();
@@ -904,6 +987,7 @@
     // Check active laser collision
     if (checkLaserCollision(player.x, player.y, player.radius, EMITTERS)) {
       spawnBurst(player.x, player.y, COLORS.magenta, 14, 140, 0.5);
+      playFailSound();
       setGameState(GAME_STATE.GAME_OVER);
       return;
     }
@@ -915,6 +999,7 @@
       state.score += baseBonus + timeBonus;
       spawnRing(player.x, player.y, "#2ef29f", 90, 0.6);
       spawnBurst(player.x, player.y, "#2ef29f", 16, 150, 0.55);
+      playSuccessSound();
       setGameState(GAME_STATE.LEVEL_COMPLETE);
     }
   }
@@ -1426,8 +1511,19 @@
     keys.clear();
   }
 
-  if (btnStart) btnStart.addEventListener("click", startOrResume);
-  if (btnRestart) btnRestart.addEventListener("click", restartSession);
+  if (btnStart) {
+    btnStart.addEventListener("click", () => {
+      unlockAudio();
+      startOrResume();
+    });
+  }
+  if (btnRestart) {
+    btnRestart.addEventListener("click", () => {
+      unlockAudio();
+      restartSession();
+    });
+  }
+  if (btnMute) btnMute.addEventListener("click", toggleMute);
   if (btnSkipTutorial) btnSkipTutorial.addEventListener("click", skipTutorial);
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);

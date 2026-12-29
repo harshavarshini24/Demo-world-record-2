@@ -143,6 +143,30 @@ body {
   outline-offset: 2px;
 }
 
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-mute {
+  padding: 9px 12px;
+  color: var(--text);
+  background: rgba(56, 242, 255, 0.12);
+  border: 1px solid rgba(56, 242, 255, 0.45);
+}
+
+.btn-mute:hover {
+  background: rgba(56, 242, 255, 0.22);
+}
+
+.btn-mute[aria-pressed="true"] {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(182, 216, 240, 0.28);
+}
+
 .btn-restart {
   flex-shrink: 0;
   padding: 9px 16px;
@@ -367,7 +391,31 @@ body {
     font-size: 12px;
   }
 
-  .btn-restart {
+  .hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-mute {
+  padding: 9px 12px;
+  color: var(--text);
+  background: rgba(56, 242, 255, 0.12);
+  border: 1px solid rgba(56, 242, 255, 0.45);
+}
+
+.btn-mute:hover {
+  background: rgba(56, 242, 255, 0.22);
+}
+
+.btn-mute[aria-pressed="true"] {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(182, 216, 240, 0.28);
+}
+
+.btn-restart {
     padding: 7px 12px;
     font-size: 11px;
   }
